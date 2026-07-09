@@ -15,9 +15,15 @@ categories = ["embedded", "no-std", "hardware-support"]
 [dependencies]
 arbitrary-int = "2"
 derive_setters = "0.1"
-embedded-flex-pin = "0.1"
+embedded-flex-pin = { version = "0.1", optional = true }
 embedded-hal = "1.0.0"
 embedded-hal-async = "1.0"
+
+[features]
+default = []
+## Enable RAM read and read‑modify‑write support: the `Ht1621bRW` driver and
+## `Ht1621bBusRW` bus (4-wire, adds the RD pin + a `FlexPin` DA pin).
+read = ["dep:embedded-flex-pin"]
 
 [dev-dependencies]
 cortex-m-rt = "0.7"

@@ -26,10 +26,14 @@
 //! | Struct | Pins | Capabilities |
 //! |--------|------|--------------|
 //! | [`Ht1621bBus`] + [`Ht1621b`] | CS, WR, DA | Write commands + RAM data |
-//! | [`Ht1621bBusRW`] + [`Ht1621bRW`] | CS, WR, **RD**, DA | Write + read + read‑modify‑write |
+//! | `Ht1621bBusRW` + `Ht1621bRW` | CS, WR, **RD**, DA | Write + read + read‑modify‑write |
+//!
+//! The read / read‑modify‑write layer (`Ht1621bBusRW` / `Ht1621bRW`) is gated
+//! behind the **`read`** feature, which also pulls in `embedded-flex-pin` for
+//! the bidirectional DA pin.
 //!
 //! Both are generic over [`embedded_hal::digital::OutputPin`] /
-//! [`FlexPin`] and
+//! `FlexPin` and
 //! [`embedded_hal::delay::DelayNs`], so the driver works with any
 //! `embedded-hal` 1.0 implementation.
 //!
@@ -47,13 +51,16 @@
 
 use arbitrary_int::{u4, u6};
 use derive_setters::Setters;
+#[cfg(feature = "read")]
 use embedded_flex_pin::FlexPin;
 use embedded_hal::delay::DelayNs;
 use embedded_hal::digital::OutputPin;
 
 mod bus;
 pub use bus::Ht1621bBus;
+#[cfg(feature = "read")]
 pub use bus::Ht1621bBusRW;
+#[cfg(feature = "read")]
 use bus::Ht1621bBusRead;
 use bus::Ht1621bBusWrite;
 
@@ -283,7 +290,14 @@ impl Config {
 ///
 /// Generic over the bus implementation `B`.  Two concrete aliases are provided:
 /// - [`Ht1621b`] – 3-wire write‑only (CS, WR, DA)
-/// - [`Ht1621bRW`] – 4-wire with read support (CS, WR, **RD**, DA)
+#[cfg_attr(
+    feature = "read",
+    doc = "- [`Ht1621bRW`] – 4-wire with read support (CS, WR, **RD**, DA)"
+)]
+#[cfg_attr(
+    not(feature = "read"),
+    doc = "- `Ht1621bRW` (enable the `read` feature) – 4-wire with read support"
+)]
 pub struct Driver<B> {
     bus: B,
 }
@@ -445,6 +459,7 @@ impl<B: Ht1621bBusWrite> Driver<B> {
     }
 }
 
+#[cfg(feature = "read")]
 #[allow(private_bounds)]
 impl<B: Ht1621bBusRead> Driver<B> {
     /// Read a single 4-bit word from RAM.
@@ -498,6 +513,7 @@ pub type Ht1621b<CS, WR, DA, D> = Driver<Ht1621bBus<CS, WR, DA, D>>;
 /// requires a [`FlexPin`] **DA** pin.
 ///
 /// Alias for `Driver<Ht1621bBusRW<CS, WR, RD, DA, D>>`.
+#[cfg(feature = "read")]
 pub type Ht1621bRW<CS, WR, RD, DA, D> = Driver<Ht1621bBusRW<CS, WR, RD, DA, D>>;
 
 impl<CS, WR, DA, D> Ht1621b<CS, WR, DA, D>
@@ -537,6 +553,7 @@ where
     }
 }
 
+#[cfg(feature = "read")]
 impl<CS, WR, RD, DA, D> Ht1621bRW<CS, WR, RD, DA, D>
 where
     CS: OutputPin,

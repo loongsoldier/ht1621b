@@ -14,6 +14,20 @@ implementation (`Ht1621bBus` / `Ht1621bBusRW`). Generic over any
 and `DelayNs`; the power-on initialisation (`Ht1621b::new`) is `async` and
 borrows an [`embedded-hal-async`] `DelayNs` for its millisecond-scale waits.
 
+## Features
+
+| feature | default | effect |
+|---------|---------|--------|
+| `read`  | off     | Enables `Ht1621bRW` / `Ht1621bBusRW` (RAM read + read‑modify‑write) and pulls in the `embedded-flex-pin` dependency for the bidirectional DA pin. |
+
+The default build is write-only (3-wire) and does not depend on
+`embedded-flex-pin`. Enable read support with:
+
+```toml
+ht1621b = { version = "0.2", features = ["read"] }
+```
+
+
 ## Example
 
 ```ignore

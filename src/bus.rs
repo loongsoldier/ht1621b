@@ -6,6 +6,7 @@
 //! access.
 
 use arbitrary_int::{u4, u6};
+#[cfg(feature = "read")]
 use embedded_flex_pin::FlexPin;
 use embedded_hal::delay::DelayNs;
 use embedded_hal::digital::OutputPin;
@@ -140,6 +141,7 @@ pub(crate) trait Ht1621bBusWrite {
 /// Internal trait extending [`Ht1621bBusWrite`] with read and
 /// read-modify-write support.  Only bus variants that own an RD pin and a
 /// bidirectional DA ([`FlexPin`]) implement this.
+#[cfg(feature = "read")]
 pub(crate) trait Ht1621bBusRead: Ht1621bBusWrite {
     /// Read one bit from DA using an RD clock pulse.
     ///
@@ -386,6 +388,7 @@ where
 /// Like [`Ht1621bBus`] but adds the **RD** pin required for RAM read and
 /// read-modify-write operations.  The DA pin must implement [`FlexPin`] so
 /// the driver can switch between output and input modes at runtime.
+#[cfg(feature = "read")]
 pub struct Ht1621bBusRW<CS, WR, RD, DA, D> {
     cs: CS,
     wr: WR,
@@ -394,6 +397,7 @@ pub struct Ht1621bBusRW<CS, WR, RD, DA, D> {
     delay: D,
 }
 
+#[cfg(feature = "read")]
 impl<CS, WR, RD, DA, D> Ht1621bBusRW<CS, WR, RD, DA, D>
 where
     CS: OutputPin,
@@ -420,6 +424,7 @@ where
     }
 }
 
+#[cfg(feature = "read")]
 impl<CS, WR, RD, DA, D> Ht1621bBusWrite for Ht1621bBusRW<CS, WR, RD, DA, D>
 where
     CS: OutputPin,
@@ -462,6 +467,7 @@ where
     }
 }
 
+#[cfg(feature = "read")]
 impl<CS, WR, RD, DA, D> Ht1621bBusRead for Ht1621bBusRW<CS, WR, RD, DA, D>
 where
     CS: OutputPin,
