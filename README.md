@@ -1,22 +1,24 @@
 # ht1621b
 
 Platform-agnostic [`embedded-hal`] 1.0 driver for the **HT1621B** LCD
-controller, driven over its custom 3-wire serial interface (CS / WR / DA).
+controller, driven over its custom 3‑ or 4‑wire serial interface.
 
-- `Ht1621bBus`: low-level protocol layer (raw commands / RAM writes).
-- `Ht1621b`: ergonomic, command-based wrapper with `Config`, power control,
-  buzzer, and time-base / watchdog helpers.
+| Type | Pins | Capabilities |
+|------|------|-------------|
+| `Ht1621b` | CS, WR, DA | Write commands + RAM data |
+| `Ht1621bRW` | CS, WR, **RD**, DA | Write + read + read‑modify‑write |
 
-Generic over any `embedded-hal` 1.0 `OutputPin` + `DelayNs`; the power-on
-initialisation (`Ht1621b::new`) is `async` and borrows an
-[`embedded-hal-async`] `DelayNs` for its millisecond-scale waits.
+Both are aliases for the generic `Driver<B>`, which wraps a bus
+implementation (`Ht1621bBus` / `Ht1621bBusRW`). Generic over any
+`embedded-hal` 1.0 `OutputPin` (+ `FlexPin` for DA on the 4‑wire variant)
+and `DelayNs`; the power-on initialisation (`Ht1621b::new`) is `async` and
+borrows an [`embedded-hal-async`] `DelayNs` for its millisecond-scale waits.
 
 ## Example
 
 ```ignore
 use ht1621b::{Config, Ht1621b};
 
-// `cs`, `wr`, `da`: OutputPin; `delay`: DelayNs; `async_delay`: async DelayNs
 let mut lcd = Ht1621b::new(cs, wr, da, delay, &mut async_delay, Config::default()).await;
 lcd.write_byte(arbitrary_int::u6::new(0x00), 0xEF); // display a digit
 ```
@@ -25,9 +27,9 @@ lcd.write_byte(arbitrary_int::u6::new(0x00), 0xEF); // display a digit
 
 This driver targets extremely small parts (tested against budgets like
 **3 KB SRAM / 20 KB flash**). It uses no heap, no `static` buffers, and the
-struct is only the four moved fields (`cs`, `wr`, `da`, `delay`), so its RAM
-footprint is a handful of bytes. The dominant cost is flash, which is
-overwhelmingly decided by your **application's** release profile.
+struct is only the moved pin/delay fields, so its RAM footprint is a handful of
+bytes. The dominant cost is flash, which is overwhelmingly decided by your
+**application's** release profile.
 
 Add this to your binary crate's `Cargo.toml`:
 
@@ -70,7 +72,7 @@ profile above:
 | profile               | `.text` | `.rodata` / `.data` / `.bss` |
 |-----------------------|---------|------------------------------|
 | stock `release`       | 124 B   | 0 / 0 / 0                    |
-| recommended size opts | 356 B   | 0 / 0 / 0                    |
+| recommended size opts | 384 B   | 0 / 0 / 0                    |
 
 (`.text` here excludes the 192 B `.vector_table`, which is Cortex-M runtime, not
 the driver. Stock `release` inlines the no-op harness pins away more

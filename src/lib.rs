@@ -1,18 +1,20 @@
 //! Platform-agnostic driver for the **HT1621B** LCD controller.
 //!
-//! The HT1621B is driven over a custom 3-wire serial interface (not SPI):
+//! The HT1621B is driven over a custom 3‑ or 4‑wire serial interface (not
+//! SPI):
 //! - **CS**: active-low chip select, frames each transaction
 //! - **WR**: write clock, data latched on the rising edge
-//! - **DA**: data line
+//! - **RD**: read clock (only needed for read / read‑modify‑write)
+//! - **DA**: bidirectional data line
 //!
 //! Each transaction is framed by CS↓ … CS↑.  Within a frame the first 3 bits
 //! select the mode:
 //!
-//! | ID   | Mode       | Payload                            |
-//! |------|------------|------------------------------------|
-//! | 100  | Command    | 8-bit command + 1 don't-care bit   |
-//! | 101  | Write RAM  | 6-bit addr + N × 4-bit data        |
-//! | 110  | Read RAM   | 6-bit addr + N × 4-bit data (read) |
+//! | ID   | Mode                | Payload                            |
+//! |------|---------------------|------------------------------------|
+//! | 100  | Command             | 8-bit command + 1 don't-care bit   |
+//! | 101  | Write / Read‑Modify‑Write | 6-bit addr + N × 4-bit data   |
+//! | 110  | Read RAM            | 6-bit addr + N × 4-bit data (read) |
 //!
 //! RAM is 32 × 4 bits (128 segments).  The address auto-increments after each
 //! nibble in write/read mode, allowing continuous burst transfer.  Command
@@ -21,11 +23,13 @@
 //!
 //! # Layers
 //!
-//! - [`Ht1621bBus`]: low-level protocol layer (raw commands / RAM writes).
-//! - [`Ht1621b`]: ergonomic, command-based wrapper with [`Config`], power
-//!   control, buzzer, and time-base / watchdog helpers.
+//! | Struct | Pins | Capabilities |
+//! |--------|------|--------------|
+//! | [`Ht1621bBus`] + [`Ht1621b`] | CS, WR, DA | Write commands + RAM data |
+//! | [`Ht1621bBusRW`] + [`Ht1621bRW`] | CS, WR, **RD**, DA | Write + read + read‑modify‑write |
 //!
-//! Both are generic over [`embedded_hal::digital::OutputPin`] and
+//! Both are generic over [`embedded_hal::digital::OutputPin`] /
+//! [`FlexPin`] and
 //! [`embedded_hal::delay::DelayNs`], so the driver works with any
 //! `embedded-hal` 1.0 implementation.
 //!
@@ -43,15 +47,19 @@
 
 use arbitrary_int::{u4, u6};
 use derive_setters::Setters;
+use embedded_flex_pin::FlexPin;
 use embedded_hal::delay::DelayNs;
 use embedded_hal::digital::OutputPin;
 
 mod bus;
 pub use bus::Ht1621bBus;
+pub use bus::Ht1621bBusRW;
+use bus::Ht1621bBusRead;
+use bus::Ht1621bBusWrite;
 
 /// Raw 8-bit command codes.
 ///
-/// [`Ht1621bBus::write_command`] prepends the 3-bit ID (100) and appends the
+/// The `write_command` bus method prepends the 3-bit ID (100) and appends the
 /// don't-care fill bit X (=0), forming the full 12-bit frame: `100` + C7–C0
 /// + `X`.  All don't-care bits (X) are filled with 0.
 pub mod cmd {
@@ -184,31 +192,40 @@ impl ToneFreq {
 /// Time base / WDT clock output frequency.
 ///
 /// Sets both the time-base output frequency and the WDT time-out period
-/// (they share one prescaler): F128=128Hz/(1/32s) … F1=1Hz/(4s).
+/// (they share one prescaler): the higher the frequency, the shorter the WDT
+/// time-out.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum TimerFreq {
-    F1,
-    F2,
-    F4,
-    F8,
-    F16,
-    F32,
-    F64,
-    F128,
+    /// 1 Hz, WDT time-out 4 s.
+    Hz1,
+    /// 2 Hz, WDT time-out 2 s.
+    Hz2,
+    /// 4 Hz, WDT time-out 1 s.
+    Hz4,
+    /// 8 Hz, WDT time-out 1/2 s.
+    Hz8,
+    /// 16 Hz, WDT time-out 1/4 s.
+    Hz16,
+    /// 32 Hz, WDT time-out 1/8 s.
+    Hz32,
+    /// 64 Hz, WDT time-out 1/16 s.
+    Hz64,
+    /// 128 Hz, WDT time-out 1/32 s.
+    Hz128,
 }
 
 impl TimerFreq {
     #[inline]
     fn command(self) -> u8 {
         match self {
-            TimerFreq::F1 => cmd::F1,
-            TimerFreq::F2 => cmd::F2,
-            TimerFreq::F4 => cmd::F4,
-            TimerFreq::F8 => cmd::F8,
-            TimerFreq::F16 => cmd::F16,
-            TimerFreq::F32 => cmd::F32,
-            TimerFreq::F64 => cmd::F64,
-            TimerFreq::F128 => cmd::F128,
+            TimerFreq::Hz1 => cmd::F1,
+            TimerFreq::Hz2 => cmd::F2,
+            TimerFreq::Hz4 => cmd::F4,
+            TimerFreq::Hz8 => cmd::F8,
+            TimerFreq::Hz16 => cmd::F16,
+            TimerFreq::Hz32 => cmd::F32,
+            TimerFreq::Hz64 => cmd::F64,
+            TimerFreq::Hz128 => cmd::F128,
         }
     }
 }
@@ -264,53 +281,29 @@ impl Config {
 
 /// High-level, ergonomic HT1621B driver.
 ///
-/// Wraps [`Ht1621bBus`] and exposes semantic, command-based operations so
-/// callers never handle raw command codes.  RAM data helpers
-/// ([`Ht1621b::write_byte`] etc.) are delegated to the bus for display use.
-pub struct Ht1621b<CS, WR, DA, D> {
-    bus: Ht1621bBus<CS, WR, DA, D>,
+/// Generic over the bus implementation `B`.  Two concrete aliases are provided:
+/// - [`Ht1621b`] – 3-wire write‑only (CS, WR, DA)
+/// - [`Ht1621bRW`] – 4-wire with read support (CS, WR, **RD**, DA)
+pub struct Driver<B> {
+    bus: B,
 }
 
-impl<CS, WR, DA, D> Ht1621b<CS, WR, DA, D>
-where
-    CS: OutputPin,
-    WR: OutputPin,
-    DA: OutputPin,
-    D: DelayNs,
-{
-    /// Create the driver and run the power-on initialisation sequence.
-    ///
-    /// `async_delay` is borrowed only for the duration of this call and is
-    /// used for the long, ms-scale waits (power-on settle and clock-dependent
-    /// oscillator stabilisation) so the executor is not blocked; the short
-    /// bit-level bus timing still uses the owned blocking `delay`.
-    ///
-    /// Sequence: ~1 ms power-on settle → bias/COM → clock source →
-    /// system disable → system enable → oscillator-stabilisation delay
-    /// (clock-dependent) → clear RAM → LCD on.  A blank display is shown as
-    /// soon as the bias generator turns on.
-    pub async fn new<AD>(
-        cs: CS,
-        wr: WR,
-        da: DA,
-        delay: D,
+#[allow(private_bounds)]
+impl<B: Ht1621bBusWrite> Driver<B> {
+    /// Shared power-on initialisation sequence.
+    async fn init<AD: embedded_hal_async::delay::DelayNs>(
+        &mut self,
         async_delay: &mut AD,
         config: Config,
-    ) -> Self
-    where
-        AD: embedded_hal_async::delay::DelayNs,
-    {
-        let bus = Ht1621bBus::new(cs, wr, da, delay);
-        let mut this = Self { bus };
+    ) {
         async_delay.delay_ms(1).await;
-        this.bus.write_command(config.bias_command());
-        this.bus.write_command(config.clock.command());
-        this.bus.write_command(cmd::SYS_DIS);
-        this.bus.write_command(cmd::SYS_EN);
+        self.bus.write_command(config.bias_command());
+        self.bus.write_command(config.clock.command());
+        self.bus.write_command(cmd::SYS_DIS);
+        self.bus.write_command(cmd::SYS_EN);
         async_delay.delay_ms(config.clock.stabilize_ms()).await;
-        this.clear();
-        this.bus.write_command(cmd::LCD_ON);
-        this
+        self.clear();
+        self.bus.write_command(cmd::LCD_ON);
     }
 
     /// Clear all display RAM (32 × 4 bits) to zero, blanking every segment.
@@ -423,31 +416,162 @@ where
 
     /// Access the underlying protocol layer for raw operations.
     #[inline]
-    pub fn bus(&mut self) -> &mut Ht1621bBus<CS, WR, DA, D> {
+    pub fn bus(&mut self) -> &mut B {
         &mut self.bus
     }
 
-    /// Burst-write 4-bit words to RAM (see [`Ht1621bBus::write_words`]).
+    /// Burst-write 4-bit words to RAM.
     #[inline]
     pub fn write_words(&mut self, addr: u6, words: &[u4]) {
         self.bus.write_words(addr, words);
     }
 
-    /// Write a single 4-bit word to RAM (see [`Ht1621bBus::write_word`]).
+    /// Write a single 4-bit word to RAM.
     #[inline]
     pub fn write_word(&mut self, addr: u6, word: u4) {
         self.bus.write_word(addr, word);
     }
 
-    /// Burst-write bytes to RAM (see [`Ht1621bBus::write_bytes`]).
+    /// Burst-write bytes to RAM.
     #[inline]
     pub fn write_bytes(&mut self, addr: u6, data: &[u8]) {
         self.bus.write_bytes(addr, data);
     }
 
-    /// Write a single byte to RAM (see [`Ht1621bBus::write_byte`]).
+    /// Write a single byte to RAM.
     #[inline]
     pub fn write_byte(&mut self, addr: u6, data: u8) {
         self.bus.write_byte(addr, data);
+    }
+}
+
+#[allow(private_bounds)]
+impl<B: Ht1621bBusRead> Driver<B> {
+    /// Read a single 4-bit word from RAM.
+    #[inline]
+    pub fn read_word(&mut self, addr: u6) -> u4 {
+        self.bus.read_word(addr)
+    }
+
+    /// Burst-read 4-bit words from RAM.
+    #[inline]
+    pub fn read_words(&mut self, addr: u6, buf: &mut [u4]) {
+        self.bus.read_words(addr, buf);
+    }
+
+    /// Read-modify-write a single 4-bit word at `addr`.
+    #[inline]
+    pub fn read_modify_write_word(&mut self, addr: u6, f: impl FnOnce(u4) -> u4) {
+        self.bus.read_modify_write_word(addr, f);
+    }
+
+    /// Read a single byte from RAM.
+    #[inline]
+    pub fn read_byte(&mut self, addr: u6) -> u8 {
+        self.bus.read_byte(addr)
+    }
+
+    /// Burst-read bytes from RAM.
+    #[inline]
+    pub fn read_bytes(&mut self, addr: u6, buf: &mut [u8]) {
+        self.bus.read_bytes(addr, buf);
+    }
+
+    /// Read-modify-write multiple 4-bit words at `addr`.
+    #[inline]
+    pub fn read_modify_write_words(
+        &mut self,
+        addr: u6,
+        len: usize,
+        f: impl FnMut(u4, usize) -> u4,
+    ) {
+        self.bus.read_modify_write_words(addr, len, f);
+    }
+}
+
+/// 3-wire write-only driver.  Uses CS, WR, DA pins.
+///
+/// Alias for `Driver<Ht1621bBus<CS, WR, DA, D>>`.
+pub type Ht1621b<CS, WR, DA, D> = Driver<Ht1621bBus<CS, WR, DA, D>>;
+
+/// 4-wire driver with read / read‑modify‑write support.  Adds **RD** pin and
+/// requires a [`FlexPin`] **DA** pin.
+///
+/// Alias for `Driver<Ht1621bBusRW<CS, WR, RD, DA, D>>`.
+pub type Ht1621bRW<CS, WR, RD, DA, D> = Driver<Ht1621bBusRW<CS, WR, RD, DA, D>>;
+
+impl<CS, WR, DA, D> Ht1621b<CS, WR, DA, D>
+where
+    CS: OutputPin,
+    WR: OutputPin,
+    DA: OutputPin,
+    D: DelayNs,
+{
+    /// Create the driver and run the power-on initialisation sequence.
+    ///
+    /// `async_delay` is borrowed only for the duration of this call and is
+    /// used for the long, ms-scale waits (power-on settle and clock-dependent
+    /// oscillator stabilisation) so the executor is not blocked; the short
+    /// bit-level bus timing still uses the owned blocking `delay`.
+    ///
+    /// Sequence: ~1 ms power-on settle → bias/COM → clock source →
+    /// system disable → system enable → oscillator-stabilisation delay
+    /// (clock-dependent) → clear RAM → LCD on.  A blank display is shown as
+    /// soon as the bias generator turns on.
+    pub async fn new<AD>(
+        cs: CS,
+        wr: WR,
+        da: DA,
+        delay: D,
+        async_delay: &mut AD,
+        config: Config,
+    ) -> Self
+    where
+        AD: embedded_hal_async::delay::DelayNs,
+    {
+        let mut this = Self {
+            bus: Ht1621bBus::new(cs, wr, da, delay),
+        };
+        this.init(async_delay, config).await;
+        this
+    }
+}
+
+impl<CS, WR, RD, DA, D> Ht1621bRW<CS, WR, RD, DA, D>
+where
+    CS: OutputPin,
+    WR: OutputPin,
+    RD: OutputPin,
+    DA: FlexPin,
+    D: DelayNs,
+{
+    /// Create the driver and run the power-on initialisation sequence.
+    ///
+    /// `async_delay` is borrowed only for the duration of this call and is
+    /// used for the long, ms-scale waits (power-on settle and clock-dependent
+    /// oscillator stabilisation) so the executor is not blocked; the short
+    /// bit-level bus timing still uses the owned blocking `delay`.
+    ///
+    /// Sequence: ~1 ms power-on settle → bias/COM → clock source →
+    /// system disable → system enable → oscillator-stabilisation delay
+    /// (clock-dependent) → clear RAM → LCD on.  A blank display is shown as
+    /// soon as the bias generator turns on.
+    pub async fn new<AD>(
+        cs: CS,
+        wr: WR,
+        rd: RD,
+        da: DA,
+        delay: D,
+        async_delay: &mut AD,
+        config: Config,
+    ) -> Self
+    where
+        AD: embedded_hal_async::delay::DelayNs,
+    {
+        let mut this = Self {
+            bus: Ht1621bBusRW::new(cs, wr, rd, da, delay),
+        };
+        this.init(async_delay, config).await;
+        this
     }
 }

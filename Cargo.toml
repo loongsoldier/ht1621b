@@ -1,6 +1,6 @@
 [package]
 name = "ht1621b"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 authors = ["loongsoldier <zlb@rustsbi.com>"]
 license = "MIT"
@@ -15,6 +15,7 @@ categories = ["embedded", "no-std", "hardware-support"]
 [dependencies]
 arbitrary-int = "2"
 derive_setters = "0.1"
+embedded-flex-pin = "0.1"
 embedded-hal = "1.0.0"
 embedded-hal-async = "1.0"
 

@@ -76,6 +76,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "embedded-flex-pin"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1b296b019445a2580a73fab612a5c53d49be016e06cd5ac534a86fbbbe8d0293"
+dependencies = [
+ "embedded-hal",
+]
+
+[[package]]
 name = "embedded-hal"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -98,11 +107,12 @@ checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 
 [[package]]
 name = "ht1621b"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "arbitrary-int",
  "cortex-m-rt",
  "derive_setters",
+ "embedded-flex-pin",
  "embedded-hal",
  "embedded-hal-async",
  "panic-halt",
