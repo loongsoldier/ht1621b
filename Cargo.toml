@@ -1,0 +1,36 @@
+[package]
+name = "ht1621b"
+version = "0.1.0"
+edition = "2024"
+authors = ["loongsoldier <zlb@rustsbi.com>"]
+license = "MIT"
+description = "Platform-agnostic embedded-hal driver for the HT1621B LCD controller (3-wire bit-bang)"
+repository = "https://github.com/loongsoldier/ht1621b"
+homepage = "https://github.com/loongsoldier/ht1621b"
+documentation = "https://docs.rs/ht1621b"
+readme = "README.md"
+keywords = ["ht1621", "lcd", "embedded-hal", "no-std", "driver"]
+categories = ["embedded", "no-std", "hardware-support"]
+
+[dependencies]
+arbitrary-int = "2"
+derive_setters = "0.1"
+embedded-hal = "1.0.0"
+embedded-hal-async = "1.0"
+
+[dev-dependencies]
+cortex-m-rt = "0.7"
+panic-halt = "1.0"
+
+[[example]]
+name = "size_m0"
+required-features = []
+
+# Applied only when this crate is the build root (e.g. the size example);
+# ignored when consumed as a dependency. Mirrors the README recommendation.
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

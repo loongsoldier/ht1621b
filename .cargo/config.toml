@@ -1,0 +1,4 @@
+# Linker setup for the bare-metal `size_m0` example (Cortex-M0+).
+# Scoped to the thumbv6m target so host builds/tests are unaffected.
+[target.thumbv6m-none-eabi]
+rustflags = ["-C", "link-arg=-Tlink.x"]
