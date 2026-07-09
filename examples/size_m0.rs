@@ -1,6 +1,6 @@
 //! Bare-metal size-measurement harness for Cortex-M0+ (`thumbv6m-none-eabi`).
 //!
-//! Instantiates the full driver, including the `async` `Ht1621::new`, using
+//! Instantiates the full driver, including the `async` `Ht1621b::new`, using
 //! no-op pins/delays so it links standalone. Profile with:
 //!
 //! ```sh
@@ -19,7 +19,7 @@ use core::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
 use cortex_m_rt::entry;
 use panic_halt as _;
 
-use ht1621b::{Config, Ht1621};
+use ht1621b::{Config, Ht1621b};
 
 struct NopPin;
 
@@ -69,7 +69,7 @@ fn main() -> ! {
     let mut async_delay = NopDelay;
     let config = black_box(Config::default());
 
-    let mut lcd = block_on(Ht1621::new(
+    let mut lcd = block_on(Ht1621b::new(
         NopPin,
         NopPin,
         NopPin,

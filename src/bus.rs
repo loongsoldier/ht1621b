@@ -1,7 +1,7 @@
 //! Low-level HT1621B protocol layer.
 //!
-//! [`Ht1621Bus`] implements the raw 3-wire framing and knows nothing about
-//! LCD semantics.  Most users should prefer the ergonomic [`crate::Ht1621`]
+//! [`Ht1621bBus`] implements the raw 3-wire framing and knows nothing about
+//! LCD semantics.  Most users should prefer the ergonomic [`crate::Ht1621b`]
 //! wrapper; use this layer directly only when you need raw command / RAM
 //! access.
 
@@ -15,16 +15,16 @@ use embedded_hal::digital::OutputPin;
 /// HT1621B 3-wire framing.  It is generic over any [`OutputPin`] and
 /// [`DelayNs`] implementations, so it is not tied to a specific HAL.  It
 /// knows nothing about LCD semantics — only how to push commands and RAM
-/// data onto the bus.  Use [`crate::Ht1621`] for an ergonomic,
+/// data onto the bus.  Use [`crate::Ht1621b`] for an ergonomic,
 /// command-based interface built on top of this.
-pub struct Ht1621Bus<CS, WR, DA, D> {
+pub struct Ht1621bBus<CS, WR, DA, D> {
     cs: CS,
     wr: WR,
     da: DA,
     delay: D,
 }
 
-impl<CS, WR, DA, D> Ht1621Bus<CS, WR, DA, D>
+impl<CS, WR, DA, D> Ht1621bBus<CS, WR, DA, D>
 where
     CS: OutputPin,
     WR: OutputPin,

@@ -21,8 +21,8 @@
 //!
 //! # Layers
 //!
-//! - [`Ht1621Bus`]: low-level protocol layer (raw commands / RAM writes).
-//! - [`Ht1621`]: ergonomic, command-based wrapper with [`Config`], power
+//! - [`Ht1621bBus`]: low-level protocol layer (raw commands / RAM writes).
+//! - [`Ht1621b`]: ergonomic, command-based wrapper with [`Config`], power
 //!   control, buzzer, and time-base / watchdog helpers.
 //!
 //! Both are generic over [`embedded_hal::digital::OutputPin`] and
@@ -32,10 +32,10 @@
 //! # Example
 //!
 //! ```ignore
-//! use ht1621b::{Config, Ht1621};
+//! use ht1621b::{Config, Ht1621b};
 //!
 //! // `cs`, `wr`, `da`: OutputPin; `delay`: DelayNs; `async_delay`: async DelayNs
-//! let mut lcd = Ht1621::new(cs, wr, da, delay, &mut async_delay, Config::default()).await;
+//! let mut lcd = Ht1621b::new(cs, wr, da, delay, &mut async_delay, Config::default()).await;
 //! lcd.write_byte(arbitrary_int::u6::new(0x00), 0xEF); // display a digit
 //! ```
 
@@ -47,11 +47,11 @@ use embedded_hal::delay::DelayNs;
 use embedded_hal::digital::OutputPin;
 
 mod bus;
-pub use bus::Ht1621Bus;
+pub use bus::Ht1621bBus;
 
 /// Raw 8-bit command codes.
 ///
-/// [`Ht1621Bus::write_command`] prepends the 3-bit ID (100) and appends the
+/// [`Ht1621bBus::write_command`] prepends the 3-bit ID (100) and appends the
 /// don't-care fill bit X (=0), forming the full 12-bit frame: `100` + C7–C0
 /// + `X`.  All don't-care bits (X) are filled with 0.
 pub mod cmd {
@@ -223,11 +223,11 @@ pub enum TimerMode {
     Off,
     /// Periodic time-base interrupt at `freq` (IRQ enabled).
     TimeBase(TimerFreq),
-    /// Watchdog at `freq` (IRQ enabled); feed with [`Ht1621::wdt_feed`].
+    /// Watchdog at `freq` (IRQ enabled); feed with [`Ht1621b::wdt_feed`].
     Watchdog(TimerFreq),
 }
 
-/// Power-on configuration for [`Ht1621`].
+/// Power-on configuration for [`Ht1621b`].
 #[derive(Clone, Copy, Setters)]
 pub struct Config {
     pub bias: Bias,
@@ -264,14 +264,14 @@ impl Config {
 
 /// High-level, ergonomic HT1621B driver.
 ///
-/// Wraps [`Ht1621Bus`] and exposes semantic, command-based operations so
+/// Wraps [`Ht1621bBus`] and exposes semantic, command-based operations so
 /// callers never handle raw command codes.  RAM data helpers
-/// ([`Ht1621::write_byte`] etc.) are delegated to the bus for display use.
-pub struct Ht1621<CS, WR, DA, D> {
-    bus: Ht1621Bus<CS, WR, DA, D>,
+/// ([`Ht1621b::write_byte`] etc.) are delegated to the bus for display use.
+pub struct Ht1621b<CS, WR, DA, D> {
+    bus: Ht1621bBus<CS, WR, DA, D>,
 }
 
-impl<CS, WR, DA, D> Ht1621<CS, WR, DA, D>
+impl<CS, WR, DA, D> Ht1621b<CS, WR, DA, D>
 where
     CS: OutputPin,
     WR: OutputPin,
@@ -300,7 +300,7 @@ where
     where
         AD: embedded_hal_async::delay::DelayNs,
     {
-        let bus = Ht1621Bus::new(cs, wr, da, delay);
+        let bus = Ht1621bBus::new(cs, wr, da, delay);
         let mut this = Self { bus };
         async_delay.delay_ms(1).await;
         this.bus.write_command(config.bias_command());
@@ -346,14 +346,14 @@ where
     /// oscillator and LCD bias generator (LCD OFF + SYS DIS).
     ///
     /// The time base / WDT stop while asleep and RAM should be considered
-    /// stale on wake.  Use [`Ht1621::wake`] to resume.
+    /// stale on wake.  Use [`Ht1621b::wake`] to resume.
     #[inline]
     pub fn sleep(&mut self) {
         self.bus.write_command(cmd::LCD_OFF);
         self.bus.write_command(cmd::SYS_DIS);
     }
 
-    /// Wake from [`Ht1621::sleep`]: restart the oscillator and turn the LCD
+    /// Wake from [`Ht1621b::sleep`]: restart the oscillator and turn the LCD
     /// bias generator back on (SYS EN + LCD ON).
     ///
     /// RAM contents are not restored here; rewrite the display data after
@@ -423,29 +423,29 @@ where
 
     /// Access the underlying protocol layer for raw operations.
     #[inline]
-    pub fn bus(&mut self) -> &mut Ht1621Bus<CS, WR, DA, D> {
+    pub fn bus(&mut self) -> &mut Ht1621bBus<CS, WR, DA, D> {
         &mut self.bus
     }
 
-    /// Burst-write 4-bit words to RAM (see [`Ht1621Bus::write_words`]).
+    /// Burst-write 4-bit words to RAM (see [`Ht1621bBus::write_words`]).
     #[inline]
     pub fn write_words(&mut self, addr: u6, words: &[u4]) {
         self.bus.write_words(addr, words);
     }
 
-    /// Write a single 4-bit word to RAM (see [`Ht1621Bus::write_word`]).
+    /// Write a single 4-bit word to RAM (see [`Ht1621bBus::write_word`]).
     #[inline]
     pub fn write_word(&mut self, addr: u6, word: u4) {
         self.bus.write_word(addr, word);
     }
 
-    /// Burst-write bytes to RAM (see [`Ht1621Bus::write_bytes`]).
+    /// Burst-write bytes to RAM (see [`Ht1621bBus::write_bytes`]).
     #[inline]
     pub fn write_bytes(&mut self, addr: u6, data: &[u8]) {
         self.bus.write_bytes(addr, data);
     }
 
-    /// Write a single byte to RAM (see [`Ht1621Bus::write_byte`]).
+    /// Write a single byte to RAM (see [`Ht1621bBus::write_byte`]).
     #[inline]
     pub fn write_byte(&mut self, addr: u6, data: u8) {
         self.bus.write_byte(addr, data);

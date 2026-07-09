@@ -3,21 +3,21 @@
 Platform-agnostic [`embedded-hal`] 1.0 driver for the **HT1621B** LCD
 controller, driven over its custom 3-wire serial interface (CS / WR / DA).
 
-- `Ht1621Bus`: low-level protocol layer (raw commands / RAM writes).
-- `Ht1621`: ergonomic, command-based wrapper with `Config`, power control,
+- `Ht1621bBus`: low-level protocol layer (raw commands / RAM writes).
+- `Ht1621b`: ergonomic, command-based wrapper with `Config`, power control,
   buzzer, and time-base / watchdog helpers.
 
 Generic over any `embedded-hal` 1.0 `OutputPin` + `DelayNs`; the power-on
-initialisation (`Ht1621::new`) is `async` and borrows an
+initialisation (`Ht1621b::new`) is `async` and borrows an
 [`embedded-hal-async`] `DelayNs` for its millisecond-scale waits.
 
 ## Example
 
 ```ignore
-use ht1621b::{Config, Ht1621};
+use ht1621b::{Config, Ht1621b};
 
 // `cs`, `wr`, `da`: OutputPin; `delay`: DelayNs; `async_delay`: async DelayNs
-let mut lcd = Ht1621::new(cs, wr, da, delay, &mut async_delay, Config::default()).await;
+let mut lcd = Ht1621b::new(cs, wr, da, delay, &mut async_delay, Config::default()).await;
 lcd.write_byte(arbitrary_int::u6::new(0x00), 0xEF); // display a digit
 ```
 
